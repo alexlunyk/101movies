@@ -4337,6 +4337,7 @@ export interface CatalogResolveHooks {
     preparedTargets: PreparedTargetTitle[];
     mediaType: "movie" | "tv";
     isAnimation?: boolean;
+    hasMultipleSeasons?: boolean;
     targetYear?: string;
     originCountries?: string[];
     originalLanguage?: string;
@@ -4618,10 +4619,14 @@ export async function resolveStreamsForMedia(params: {
   let catalogWasActive = false;
   if (!trimmedCustomKeyword && catalogHooks && (await catalogHooks.isReady())) {
     catalogWasActive = true;
+    const hasMultipleSeasons =
+      type === "tv" &&
+      (meta.seasons?.filter((s) => s.seasonNumber > 0).length || 0) > 1;
     const idsBySite = await catalogHooks.queryIds({
       preparedTargets,
       mediaType: type,
       isAnimation: meta.isAnimation,
+      hasMultipleSeasons,
       targetYear: releaseYear,
       originCountries: meta.originCountries,
       originalLanguage: meta.originalLanguage,
@@ -4690,7 +4695,22 @@ export async function resolveStreamsForMedia(params: {
         hasMatchFn: (b) => {
           const ok = mergeSiteBatch(b);
           if (ok && catalogWasActive) {
-            healQueue.push(b);
+            const matchedList = b.list.filter((it) => {
+              const typeName = String(it?.type_name || "");
+              if (isIncompatibleVodCategory(typeName, type)) return false;
+              return (
+                computeTitleMatchScore(
+                  String(it?.vod_name || ""),
+                  String(it?.vod_sub || ""),
+                  preparedTargets,
+                  type,
+                  releaseYear
+                ) >= 140
+              );
+            });
+            if (matchedList.length > 0) {
+              healQueue.push({ ...b, list: matchedList });
+            }
           }
           return ok;
         },
@@ -4870,18 +4890,13 @@ export async function resolveStreamsForMedia(params: {
   const hasTransientEmpty = matchedSources.length === 0 && hadUpstreamErrors;
   const isOngoingTitle = (() => {
     if (type === "tv") {
-      if (meta.tmdbStatus !== "Ended" && meta.tmdbStatus !== "Canceled") {
-        return true;
-      }
-      return matchedSources.some((s) =>
-        /更新至|连载|更新第/i.test(String(s.vodRemarks || ""))
-      );
+      return meta.tmdbStatus !== "Ended" && meta.tmdbStatus !== "Canceled";
     }
     const topRemarks = String(matchedSources[0]?.vodRemarks || "");
     if (/枪版|抢先|\b(?:TC|TS|CAM)\b/i.test(topRemarks)) {
       return true;
     }
-    if (meta.releaseDate) {
+    if (matchedSources.length < 3 && meta.releaseDate) {
       const relDay = parseSingleIsoDateDay(meta.releaseDate);
       const todayDay = parseSingleIsoDateDay(todayIso);
       if (relDay !== null && todayDay !== null && todayDay - relDay <= 60) {

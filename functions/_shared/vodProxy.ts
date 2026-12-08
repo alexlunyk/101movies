@@ -721,9 +721,13 @@ export async function handleVodProxyRequest(
         try {
           await upstream.body?.cancel();
         } catch {}
+        const mappedStatus = upstream.status === 403 ? 502 : upstream.status;
         return new Response(`Upstream HTTP ${upstream.status}`, {
-          status: upstream.status,
-          headers: corsHeaders,
+          status: mappedStatus,
+          headers: {
+            ...corsHeaders,
+            ...(upstream.status === 403 ? { "X-Upstream-Status": "403" } : {}),
+          },
         });
       }
       contentType = upstream.headers.get("content-type") || "";

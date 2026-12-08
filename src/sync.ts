@@ -588,7 +588,6 @@ export async function checkPendingGroupPaired(
   signal?: AbortSignal
 ): Promise<boolean> {
   if (!pendingGroupId || isDeviceSynced()) return isDeviceSynced();
-  pushInflightCount++;
   try {
     const { res, quotaOrUnavailable, offline } = await syncFetch(
       `/api/sync/state?groupId=${encodeURIComponent(pendingGroupId)}`,

@@ -260,7 +260,8 @@ async function prepareProbeContext(
   defaultType: "movie" | "tv",
   tmdbApiKey?: string,
   budgetTracker?: { used: number; max: number },
-  tmdbDetailBudget?: { used: number; max: number }
+  tmdbDetailBudget?: { used: number; max: number },
+  skipTmdbDetail = false
 ): Promise<ProbeContext | null> {
   if (!item || !item.id) return null;
   const type: "movie" | "tv" =
@@ -307,8 +308,9 @@ async function prepareProbeContext(
   };
   addOriginCountries(item.origin_country);
 
-  // Only look up TMDB detail translations for the rare item lacking any CJK list title
+  // Only look up TMDB detail translations when allowed (skipped during Pass 1 D1 lookup)
   if (
+    !skipTmdbDetail &&
     !primaryZhTitle &&
     tmdbApiKey &&
     (!tmdbDetailBudget || tmdbDetailBudget.used < tmdbDetailBudget.max) &&
@@ -491,23 +493,56 @@ export async function checkMediaHasPlayableStreams(
   }
 
   const tracker = budgetTracker || { used: 0, max: 30 };
-  const ctx = await prepareProbeContext(0, item, defaultType, tmdbApiKey, tracker);
+  const catalogReady = Boolean(catalogDb && (await isCatalogReady(catalogDb)));
+  let ctx = await prepareProbeContext(
+    0,
+    item,
+    defaultType,
+    tmdbApiKey,
+    tracker,
+    undefined,
+    catalogReady
+  );
   if (!ctx) {
     return { available: false };
   }
 
-  if (catalogDb && (await isCatalogReady(catalogDb))) {
+  if (catalogReady && catalogDb) {
     const enabledSiteIds = new Set(
       getAllVodSites()
         .filter((s) => s.enabled !== false)
         .map((s) => s.id)
     );
-    const hits = await queryCatalogForAvailability(
+    let hits = await queryCatalogForAvailability(
       catalogDb,
       [ctx],
       enabledSiteIds
     );
-    const available = hits.has(ctx.idx);
+    let available = hits.has(ctx.idx);
+    if (!available && !ctx.primaryZhTitle && tmdbApiKey) {
+      const enriched = await prepareProbeContext(
+        0,
+        item,
+        defaultType,
+        tmdbApiKey,
+        tracker,
+        undefined,
+        false
+      );
+      if (
+        enriched &&
+        (enriched.primaryZhTitle ||
+          enriched.preparedTargets.length > ctx.preparedTargets.length)
+      ) {
+        ctx = enriched;
+        hits = await queryCatalogForAvailability(
+          catalogDb,
+          [ctx],
+          enabledSiteIds
+        );
+        available = hits.has(ctx.idx);
+      }
+    }
     storeAvailabilityCache(ctx.availKey, available, ctx.primaryZhTitle);
     return { available, primaryZhTitle: ctx.primaryZhTitle };
   }
@@ -635,7 +670,8 @@ export async function filterItemsByServerAvailability(
           defaultType,
           tmdbApiKey,
           budgetTracker,
-          tmdbDetailBudget
+          tmdbDetailBudget,
+          catalogReady
         );
         if (ctx) preparedContexts.push(ctx);
       }
@@ -656,12 +692,80 @@ export async function filterItemsByServerAvailability(
       enabledSiteIds
     );
     for (const ctx of preparedContexts) {
-      if (hitIndices.has(ctx.idx)) {
+      if (hitIndices.has(ctx.idx) && !hasEnoughResultsBefore(ctx.idx)) {
+        availableCount++;
         results[ctx.idx] = applyAvailabilityTitle(ctx.item, ctx.primaryZhTitle);
-        storeAvailabilityCache(ctx.availKey, true, ctx.primaryZhTitle);
-      } else {
-        storeAvailabilityCache(ctx.availKey, false, ctx.primaryZhTitle);
       }
+    }
+
+    const detailCandidates: ProbeContext[] = [];
+    for (const ctx of preparedContexts) {
+      if (hitIndices.has(ctx.idx)) continue;
+      if (hasEnoughResultsBefore(ctx.idx)) break;
+      if (!ctx.primaryZhTitle) {
+        detailCandidates.push(ctx);
+      }
+    }
+
+    if (detailCandidates.length > 0 && tmdbApiKey) {
+      const changedContexts: ProbeContext[] = [];
+      let detailCursor = 0;
+      const detailPoolSize = Math.min(contextPoolSize, detailCandidates.length);
+      await Promise.all(
+        Array.from({ length: detailPoolSize }, async () => {
+          while (true) {
+            const pos = detailCursor++;
+            if (pos >= detailCandidates.length) break;
+            const orig = detailCandidates[pos];
+            const enriched = await prepareProbeContext(
+              orig.idx,
+              orig.item,
+              defaultType,
+              tmdbApiKey,
+              budgetTracker,
+              tmdbDetailBudget,
+              false
+            );
+            if (
+              enriched &&
+              (enriched.primaryZhTitle ||
+                enriched.preparedTargets.length > orig.preparedTargets.length)
+            ) {
+              changedContexts.push(enriched);
+            }
+          }
+        })
+      );
+
+      if (changedContexts.length > 0) {
+        const enrichedByIdx = new Map(changedContexts.map((c) => [c.idx, c]));
+        for (let i = 0; i < preparedContexts.length; i++) {
+          const replacement = enrichedByIdx.get(preparedContexts[i].idx);
+          if (replacement) preparedContexts[i] = replacement;
+        }
+        const pass2Hits = await queryCatalogForAvailability(
+          catalogDb,
+          changedContexts,
+          enabledSiteIds
+        );
+        for (const hIdx of pass2Hits) {
+          hitIndices.add(hIdx);
+        }
+        for (const ctx of changedContexts) {
+          if (hitIndices.has(ctx.idx) && !results[ctx.idx] && !hasEnoughResultsBefore(ctx.idx)) {
+            availableCount++;
+            results[ctx.idx] = applyAvailabilityTitle(ctx.item, ctx.primaryZhTitle);
+          }
+        }
+      }
+    }
+
+    for (const ctx of preparedContexts) {
+      storeAvailabilityCache(
+        ctx.availKey,
+        hitIndices.has(ctx.idx),
+        ctx.primaryZhTitle
+      );
     }
     return results.filter(Boolean).slice(0, maxAvailableItems);
   }

@@ -10,6 +10,7 @@ export interface CatalogPreparedStatementLike {
 
 export interface CatalogDbLike {
   prepare(query: string): CatalogPreparedStatementLike;
+  batch?: (statements: CatalogPreparedStatementLike[]) => Promise<unknown>;
 }
 
 export interface CatalogAvailabilityContext {
@@ -43,6 +44,7 @@ export async function queryCatalogForResolve(
     preparedTargets: PreparedTargetTitle[];
     mediaType: "movie" | "tv";
     isAnimation?: boolean;
+    hasMultipleSeasons?: boolean;
     targetYear?: string;
     originCountries?: string[];
     originalLanguage?: string;
