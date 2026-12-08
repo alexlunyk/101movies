@@ -309,6 +309,7 @@ export function createHlsPlayer(
   const desktopUpscale = isDesktopUpscaleSupported();
   let danmakuActive = Boolean(options.danmakuEnabled);
   let isUpscaleMode = desktopUpscale ? readUpscalePreference() : false;
+  let resumeUpscaleAfterPip = false;
   let isContainerFullscreen = false;
   let exitingAllFullscreen = false;
 
@@ -417,6 +418,20 @@ export function createHlsPlayer(
     controls?.syncState();
   };
 
+  const suspendUpscaleForPip = () => {
+    if (!isUpscaleMode) return;
+    resumeUpscaleAfterPip = true;
+    disableUpscale();
+  };
+
+  const restoreUpscaleAfterPip = () => {
+    if (destroyed || !resumeUpscaleAfterPip || !upscaler || isPipActive()) return;
+    resumeUpscaleAfterPip = false;
+    isUpscaleMode = true;
+    upscaler.setEnabled(true);
+    controls?.syncState();
+  };
+
   const toggleNormalFullscreen = () => {
     const fsEl = getFullscreenElement();
     if (fsEl) {
@@ -499,7 +514,7 @@ export function createHlsPlayer(
         if (v.webkitPresentationMode === "picture-in-picture") {
           v.webkitSetPresentationMode("inline");
         } else {
-          if (isUpscaleMode) disableUpscale();
+          if (isUpscaleMode) suspendUpscaleForPip();
           if (video.paused && video.readyState >= 1) {
             video.play().catch(() => {});
           }
@@ -508,6 +523,7 @@ export function createHlsPlayer(
         controls?.syncState();
         return;
       } catch {
+        restoreUpscaleAfterPip();
         // Fall through to standard PiP API
       }
     }
@@ -515,18 +531,21 @@ export function createHlsPlayer(
       if (document.pictureInPictureElement === video) {
         document.exitPictureInPicture?.().catch(() => {});
       } else {
-        if (isUpscaleMode) disableUpscale();
+        if (isUpscaleMode) suspendUpscaleForPip();
         const fsEl = getFullscreenElement();
         if (fsEl === container) {
           exitCurrentFullscreen();
         }
-        video.requestPictureInPicture().catch(() => {});
+        video.requestPictureInPicture().catch(() => {
+          restoreUpscaleAfterPip();
+        });
       }
     }
   };
 
   const toggleUpscale = () => {
     if (destroyed || !upscaler || isPipActive()) return;
+    resumeUpscaleAfterPip = false;
     if (isUpscaleMode) {
       writeUpscalePreference(false);
       disableUpscale();
@@ -913,7 +932,7 @@ export function createHlsPlayer(
     "enterpictureinpicture",
     () => {
       if (isUpscaleMode) {
-        disableUpscale();
+        suspendUpscaleForPip();
         const fsEl = getFullscreenElement();
         if (fsEl === container) {
           exitCurrentFullscreen();
@@ -926,6 +945,7 @@ export function createHlsPlayer(
   video.addEventListener(
     "leavepictureinpicture",
     () => {
+      restoreUpscaleAfterPip();
       controls?.syncState();
       controls?.showControls(true);
     },
@@ -934,11 +954,12 @@ export function createHlsPlayer(
   video.addEventListener(
     "webkitpresentationmodechanged",
     () => {
-      if (
-        (video as any).webkitPresentationMode === "picture-in-picture" &&
-        isUpscaleMode
-      ) {
-        disableUpscale();
+      if ((video as any).webkitPresentationMode === "picture-in-picture") {
+        if (isUpscaleMode) {
+          suspendUpscaleForPip();
+        }
+      } else {
+        restoreUpscaleAfterPip();
       }
       controls?.syncState();
       controls?.showControls(true);
@@ -1125,6 +1146,7 @@ export function createHlsPlayer(
       destroyed = true;
       playbackGen++;
       isUpscaleMode = false;
+      resumeUpscaleAfterPip = false;
       isContainerFullscreen = false;
       ac.abort();
       controls?.destroy();
