@@ -438,16 +438,19 @@ export function createPlayerControls(
       item.btn.setAttribute("aria-pressed", String(isCurrent));
     });
 
+    const pipAllowed = Boolean(options.isPipSupported?.());
+    const pipActive = pipAllowed && Boolean(options.isPipActive?.());
+
     if (upscaleBtn) {
-      const upActive = Boolean(options.canUpscale && options.isUpscaleActive());
+      upscaleBtn.disabled = pipActive;
+      const upActive =
+        !pipActive && Boolean(options.canUpscale && options.isUpscaleActive());
       upscaleBtn.classList.toggle("is-active", upActive);
       upscaleBtn.setAttribute("aria-pressed", String(upActive));
       upscaleBtn.setAttribute("aria-label", t("player.upscaleAria"));
       upscaleBtn.title = t("player.upscaleAria");
     }
 
-    const pipAllowed = Boolean(options.isPipSupported?.());
-    const pipActive = pipAllowed && Boolean(options.isPipActive?.());
     pipBtn.hidden = !pipAllowed;
     pipBtn.classList.toggle("is-active", pipActive);
     pipBtn.setAttribute("aria-pressed", String(pipActive));

@@ -588,7 +588,7 @@ export function mount(container: HTMLElement): ViewCleanup {
 
   if (!pulseFetchStarted && typeof window !== "undefined") {
     pulseFetchStarted = true;
-    fetch("/pulse.json", { cache: "default" })
+    fetch("/api/stats", { cache: "default" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { views?: unknown; visitors?: unknown } | null) => {
         const views = Number(data?.views || 0);

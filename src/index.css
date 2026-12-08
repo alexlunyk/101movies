@@ -2948,6 +2948,12 @@ svg {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
 }
 
+.pctrl-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
 .pctrl-speed-wrap {
   position: relative;
   display: flex;

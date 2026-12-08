@@ -459,8 +459,13 @@ export function createHlsPlayer(
         typeof video.requestPictureInPicture === "function"
     );
 
-  const isPipSupported = (): boolean =>
-    isWebkitPipSupported() || isStandardPipSupported();
+  const isPipSupported = (): boolean => {
+    const v = video as any;
+    if (typeof v.webkitSupportsPresentationMode === "function") {
+      return isWebkitPipSupported();
+    }
+    return isStandardPipSupported();
+  };
 
   const isPipActive = (): boolean =>
     document.pictureInPictureElement === video ||
@@ -506,7 +511,7 @@ export function createHlsPlayer(
         // Fall through to standard PiP API
       }
     }
-    if (isStandardPipSupported()) {
+    if (typeof v.webkitSupportsPresentationMode !== "function" && isStandardPipSupported()) {
       if (document.pictureInPictureElement === video) {
         document.exitPictureInPicture?.().catch(() => {});
       } else {
@@ -521,7 +526,7 @@ export function createHlsPlayer(
   };
 
   const toggleUpscale = () => {
-    if (destroyed || !upscaler) return;
+    if (destroyed || !upscaler || isPipActive()) return;
     if (isUpscaleMode) {
       writeUpscalePreference(false);
       disableUpscale();
