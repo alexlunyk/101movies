@@ -860,6 +860,13 @@ export function createHlsPlayer(
       hls.loadSource(effectiveSrc);
       hls.attachMedia(video);
 
+      if (seekPreview) {
+        hls.on(Hls.Events.FRAG_LOADED, (_, data) => {
+          if (destroyed || gen !== playbackGen) return;
+          seekPreview?.onMainFragLoaded(data.frag, data.payload);
+        });
+      }
+
       hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
         if (destroyed || gen !== playbackGen) return;
         applyInitialSeekAndPlay();
