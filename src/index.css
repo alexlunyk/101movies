@@ -2734,7 +2734,10 @@ svg {
 .pctrl-menu[hidden],
 .pctrl-danmaku-btn[hidden],
 .pctrl-pip-btn[hidden],
-.pctrl-progress-tooltip[hidden] {
+.pctrl-progress-tooltip[hidden],
+.pctrl-progress-thumb-wrap[hidden],
+.pctrl-progress-thumb-spinner[hidden],
+.pctrl-progress-caret[hidden] {
   display: none;
 }
 
@@ -2871,6 +2874,86 @@ svg {
   white-space: nowrap;
   pointer-events: none;
   font-variant-numeric: tabular-nums;
+}
+
+.pctrl-progress-tooltip.has-preview {
+  bottom: 30px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  z-index: 5;
+}
+
+.pctrl-progress-tooltip.has-preview .pctrl-progress-card {
+  width: 224px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: rgba(10, 10, 12, 0.9);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+}
+
+.pctrl-progress-thumb-wrap {
+  position: relative;
+  width: 224px;
+  height: 126px;
+  background: #0d0d0d;
+  overflow: hidden;
+}
+
+.pctrl-progress-thumb-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.pctrl-progress-tooltip.has-frame .pctrl-progress-thumb-img {
+  opacity: 1;
+}
+
+.pctrl-progress-tooltip.has-frame.is-loading .pctrl-progress-thumb-img {
+  opacity: 0.48;
+}
+
+.pctrl-progress-thumb-spinner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 20px;
+  height: 20px;
+  margin-top: -10px;
+  margin-left: -10px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #ffffff;
+  animation: pctrlSpin 0.8s linear infinite;
+  pointer-events: none;
+}
+
+.pctrl-progress-tooltip.has-preview .pctrl-progress-time {
+  padding: 7px 0 8px;
+  text-align: center;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  background: rgba(10, 10, 12, 0.9);
+}
+
+.pctrl-progress-caret {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-top: 7px solid rgba(10, 10, 12, 0.9);
+  pointer-events: none;
 }
 
 .pctrl-progress:focus-visible .pctrl-progress-track {

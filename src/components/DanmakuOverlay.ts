@@ -1,9 +1,7 @@
 import type { DanmakuTuple } from "../types";
+import { isDesktopPointerEnvironment } from "../utils";
 
 export const DANMAKU_STORAGE_KEY = "danmaku_enabled";
-
-const UNSUPPORTED_UA_RE =
-  /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet|Silk|Kindle|Tizen|Web0S|WebOS|SmartTV|SMART-TV|BRAVIA|AFT|FireTV|Roku|Viera|NetCast|HbbTV|AppleTV|Xbox|PlayStation|Nintendo|CrKey/i;
 
 const DANMAKU_FONT_FAMILY =
   '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif';
@@ -16,34 +14,10 @@ const MAX_TOP_PIN_LANES = 3;
  * Excludes phones, tablets, touch devices, and Smart TVs/Tizen.
  */
 export function isDesktopDanmakuSupported(): boolean {
-  if (typeof window === "undefined" || typeof document === "undefined") {
-    return false;
-  }
-  if (
-    !("AbortController" in window) ||
-    !("Promise" in window) ||
-    typeof HTMLCanvasElement === "undefined" ||
-    document.documentElement.classList.contains("no-focus-visible")
-  ) {
-    return false;
-  }
-
-  const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
-  if (UNSUPPORTED_UA_RE.test(ua)) {
-    return false;
-  }
-
-  if (typeof window.matchMedia === "function") {
-    const fineHover = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-    const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
-    if (!fineHover || coarsePointer) {
-      return false;
-    }
-  } else if (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0) {
-    return false;
-  }
-
-  return true;
+  return (
+    isDesktopPointerEnvironment() &&
+    typeof HTMLCanvasElement !== "undefined"
+  );
 }
 
 export function readDanmakuPreference(): boolean {

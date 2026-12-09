@@ -1,6 +1,7 @@
 import type WebSRType from "@websr/websr";
 import type WebSRWebGLType from "@websr/webgl";
 import type { MediaDetails } from "../types";
+import { isDesktopPointerEnvironment } from "../utils";
 
 type UpscaleStyle = "an" | "rl";
 type UpscaleEngine = WebSRType | WebSRWebGLType;
@@ -40,38 +41,13 @@ export function writeUpscalePreference(enabled: boolean): void {
   } catch {}
 }
 
-const UNSUPPORTED_UA_RE =
-  /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet|Silk|Kindle|Tizen|Web0S|WebOS|SmartTV|SMART-TV|BRAVIA|AFT|FireTV|Roku|Viera|NetCast|HbbTV|AppleTV|Xbox|PlayStation|Nintendo|CrKey/i;
-
 /**
  * Checks whether the current browser is a capable desktop/PC environment
  * where client-side WebGPU/WebGL2 upscaling should be exposed.
  * Excludes Smart TVs, mobile/touch devices, and legacy browsers (e.g. Tizen Chrome 56).
  */
 export function isDesktopUpscaleSupported(): boolean {
-  if (typeof window === "undefined" || typeof document === "undefined") {
-    return false;
-  }
-  if (
-    !("AbortController" in window) ||
-    !("Promise" in window) ||
-    document.documentElement.classList.contains("no-focus-visible")
-  ) {
-    return false;
-  }
-
-  const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
-  if (UNSUPPORTED_UA_RE.test(ua)) {
-    return false;
-  }
-
-  if (typeof window.matchMedia === "function") {
-    const fineHover = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-    const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
-    if (!fineHover || coarsePointer) {
-      return false;
-    }
-  } else if (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0) {
+  if (!isDesktopPointerEnvironment()) {
     return false;
   }
 

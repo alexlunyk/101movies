@@ -1,5 +1,6 @@
 import { onLangChange, t } from "../i18n";
 import { icons } from "../icons";
+import type { SeekPreviewState } from "./SeekPreview";
 
 export interface PlayerControlsOptions {
   container: HTMLElement;
@@ -17,6 +18,9 @@ export interface PlayerControlsOptions {
   isFullscreen: () => boolean;
   onToggleFullscreen: () => void;
   onVisibilityChange?: (visible: boolean) => void;
+  isSeekPreviewAvailable?: () => boolean;
+  onSeekPreviewHover?: (timeSec: number) => void;
+  onSeekPreviewCancel?: () => void;
 }
 
 export interface PlayerControlsController {
@@ -24,6 +28,7 @@ export interface PlayerControlsController {
   syncLang: () => void;
   showControls: (keepOpen?: boolean) => void;
   resetPointerState: () => void;
+  setSeekPreviewState: (state: SeekPreviewState) => void;
   isMenuOpen: () => boolean;
   closeMenu: () => void;
   destroy: () => void;
@@ -71,6 +76,9 @@ export function createPlayerControls(
   let touchStartX = 0;
   let touchStartY = 0;
   let touchTapCandidate = false;
+  let previewAvailable = false;
+  let lastHoverX = 0;
+  let lastTrackWidth = 0;
 
   // Memoize SVG icon renders so active elements aren't replaced mid-click
   let lastPlayKey = "";
@@ -124,6 +132,38 @@ export function createPlayerControls(
   const progressTooltip = document.createElement("div");
   progressTooltip.className = "pctrl-progress-tooltip";
   progressTooltip.hidden = true;
+
+  const progressCard = document.createElement("div");
+  progressCard.className = "pctrl-progress-card";
+
+  const progressThumbWrap = document.createElement("div");
+  progressThumbWrap.className = "pctrl-progress-thumb-wrap";
+  progressThumbWrap.hidden = true;
+
+  const progressThumbImg = document.createElement("img");
+  progressThumbImg.className = "pctrl-progress-thumb-img";
+  progressThumbImg.alt = "";
+  progressThumbImg.decoding = "async";
+
+  const progressThumbSpinner = document.createElement("div");
+  progressThumbSpinner.className = "pctrl-progress-thumb-spinner";
+  progressThumbSpinner.setAttribute("aria-hidden", "true");
+  progressThumbSpinner.hidden = true;
+
+  progressThumbWrap.append(progressThumbImg, progressThumbSpinner);
+
+  const progressTimeEl = document.createElement("div");
+  progressTimeEl.className = "pctrl-progress-time";
+  progressTimeEl.textContent = "0:00";
+
+  progressCard.append(progressThumbWrap, progressTimeEl);
+
+  const progressCaret = document.createElement("div");
+  progressCaret.className = "pctrl-progress-caret";
+  progressCaret.setAttribute("aria-hidden", "true");
+  progressCaret.hidden = true;
+
+  progressTooltip.append(progressCard, progressCaret);
 
   progress.append(progressTrack, progressTooltip);
 
@@ -326,6 +366,8 @@ export function createPlayerControls(
       return;
     }
     clearControlsTimer();
+    progressTooltip.hidden = true;
+    options.onSeekPreviewCancel?.();
     setControlsVisibleClass(false);
   };
 
@@ -697,19 +739,88 @@ export function createPlayerControls(
     return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
   };
 
+  const positionTooltip = (hoverX: number, trackWidth: number) => {
+    if (trackWidth <= 0) return;
+    lastHoverX = hoverX;
+    lastTrackWidth = trackWidth;
+    progressTooltip.hidden = false;
+    const cardW = progressTooltip.offsetWidth || (previewAvailable ? 224 : 40);
+    const halfW = Math.ceil(cardW / 2) + 4;
+    const centerX =
+      trackWidth <= halfW * 2
+        ? trackWidth / 2
+        : Math.max(halfW, Math.min(trackWidth - halfW, hoverX));
+    progressTooltip.style.left = `${centerX}px`;
+    if (previewAvailable) {
+      const caretMin = 18;
+      const caretMax = Math.max(caretMin, cardW - 18);
+      const caretX = Math.max(
+        caretMin,
+        Math.min(caretMax, hoverX - (centerX - cardW / 2))
+      );
+      progressCaret.style.left = `${caretX}px`;
+    }
+  };
+
+  const setPreviewCardVisuals = (
+    available: boolean,
+    loading: boolean,
+    imageUrl: string | null
+  ) => {
+    previewAvailable = available;
+    progressTooltip.classList.toggle("has-preview", available);
+    progressThumbWrap.hidden = !available;
+    progressCaret.hidden = !available;
+    if (!available) {
+      progressTooltip.classList.remove("has-frame", "is-loading");
+      progressThumbSpinner.hidden = true;
+      if (progressThumbImg.getAttribute("src")) {
+        progressThumbImg.removeAttribute("src");
+      }
+    } else {
+      if (imageUrl) {
+        if (progressThumbImg.src !== imageUrl) {
+          progressThumbImg.src = imageUrl;
+        }
+        progressTooltip.classList.add("has-frame");
+      } else {
+        progressTooltip.classList.remove("has-frame");
+        if (progressThumbImg.getAttribute("src")) {
+          progressThumbImg.removeAttribute("src");
+        }
+      }
+      progressTooltip.classList.toggle("is-loading", loading);
+      progressThumbSpinner.hidden = !loading;
+    }
+    if (!progressTooltip.hidden && lastTrackWidth > 0) {
+      positionTooltip(lastHoverX, lastTrackWidth);
+    }
+  };
+
+  const setSeekPreviewState = (state: SeekPreviewState) => {
+    if (destroyed) return;
+    setPreviewCardVisuals(state.available, state.loading, state.imageUrl);
+  };
+
   const updateTooltip = (clientX: number) => {
     const dur = getDuration();
     if (dur <= 0) {
       progressTooltip.hidden = true;
+      options.onSeekPreviewCancel?.();
       return;
     }
     const rect = progress.getBoundingClientRect();
     const ratio = computeProgressRatio(clientX);
     const hoverTime = ratio * dur;
-    progressTooltip.textContent = formatTime(hoverTime);
-    const px = Math.max(20, Math.min(rect.width - 20, ratio * rect.width));
-    progressTooltip.style.left = `${px}px`;
-    progressTooltip.hidden = false;
+    const canPreview = Boolean(options.isSeekPreviewAvailable?.());
+    if (canPreview !== previewAvailable) {
+      setPreviewCardVisuals(canPreview, false, null);
+    }
+    progressTimeEl.textContent = formatTime(hoverTime);
+    positionTooltip(ratio * rect.width, rect.width);
+    if (canPreview) {
+      options.onSeekPreviewHover?.(hoverTime);
+    }
   };
 
   progress.addEventListener(
@@ -770,15 +881,26 @@ export function createPlayerControls(
         progress.releasePointerCapture(e.pointerId);
       }
     } catch {}
+    options.onSeekPreviewCancel?.();
     const dur = getDuration();
     if (dur > 0) {
       try {
         video.currentTime = Math.max(0, Math.min(dur, dragTime));
       } catch {}
     }
+    const rect = progress.getBoundingClientRect();
+    const outsideProgress =
+      rect.width <= 0 ||
+      e.clientX < rect.left ||
+      e.clientX > rect.right ||
+      e.clientY < rect.top ||
+      e.clientY > rect.bottom;
     if (e.pointerType === "touch") {
       lastTouchAt = Date.now();
       pointerOverBar = false;
+      progressTooltip.hidden = true;
+    } else if (isRecentTouch() || outsideProgress) {
+      progressTooltip.hidden = true;
     }
     syncState();
     showControls(true);
@@ -791,6 +913,7 @@ export function createPlayerControls(
     () => {
       if (!isDraggingSeek) {
         progressTooltip.hidden = true;
+        options.onSeekPreviewCancel?.();
       }
     },
     { signal }
@@ -1063,6 +1186,7 @@ export function createPlayerControls(
     syncLang,
     showControls,
     resetPointerState,
+    setSeekPreviewState,
     isMenuOpen: () => menuOpen,
     closeMenu,
     destroy() {

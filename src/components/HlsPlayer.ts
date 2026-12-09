@@ -17,6 +17,11 @@ import {
   PlayerControlsController,
 } from "./PlayerControls";
 import {
+  createSeekPreview,
+  isDesktopSeekPreviewSupported,
+  SeekPreviewController,
+} from "./SeekPreview";
+import {
   createVideoUpscaler,
   isDesktopUpscaleSupported,
   readUpscalePreference,
@@ -304,9 +309,11 @@ export function createHlsPlayer(
 
   let upscaler: VideoUpscalerController | null = null;
   let danmaku: DanmakuOverlayController | null = null;
+  let seekPreview: SeekPreviewController | null = null;
   let controls: PlayerControlsController | null = null;
   const desktopDanmaku = isDesktopDanmakuSupported();
   const desktopUpscale = isDesktopUpscaleSupported();
+  const desktopSeekPreview = isDesktopSeekPreviewSupported();
   let danmakuActive = Boolean(options.danmakuEnabled);
   let isUpscaleMode = desktopUpscale ? readUpscalePreference() : false;
   let resumeUpscaleAfterPip = false;
@@ -603,6 +610,16 @@ export function createHlsPlayer(
     });
   }
 
+  if (desktopSeekPreview) {
+    seekPreview = createSeekPreview({
+      mainVideo: video,
+      getHls: () => hls,
+      onStateChange: (state) => {
+        controls?.setSeekPreviewState(state);
+      },
+    });
+  }
+
   controls = createPlayerControls({
     container,
     video,
@@ -622,6 +639,13 @@ export function createHlsPlayer(
         getFullscreenElement() || (video as any).webkitDisplayingFullscreen
       ),
     onToggleFullscreen: toggleNormalFullscreen,
+    isSeekPreviewAvailable: () => Boolean(seekPreview?.isAvailable()),
+    onSeekPreviewHover: (timeSec) => {
+      seekPreview?.requestPreview(timeSec);
+    },
+    onSeekPreviewCancel: () => {
+      seekPreview?.cancel();
+    },
   });
 
   const applyInitialSeekAndPlay = () => {
@@ -737,6 +761,7 @@ export function createHlsPlayer(
   );
 
   const destroyHlsInstance = () => {
+    seekPreview?.reset();
     if (hls) {
       try {
         hls.stopLoad();
@@ -1153,6 +1178,8 @@ export function createHlsPlayer(
       controls = null;
       danmaku?.destroy();
       danmaku = null;
+      seekPreview?.destroy();
+      seekPreview = null;
       upscaler?.destroy();
       upscaler = null;
       container.classList.remove("is-upscaling", "is-controls-visible");
